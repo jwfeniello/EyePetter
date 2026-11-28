@@ -7,8 +7,8 @@ from Crypto.Cipher import AES
 from Crypto.Util.strxor import strxor
 
 
-def unpack(path):
-    output = path.with_suffix("")
+def unpack(path, output=None):
+    output = output or path.with_suffix("")
     partial = output.with_suffix(output.suffix + ".partial")
     with path.open("rb") as source, partial.open("wb") as dest:
         header = source.read(256)

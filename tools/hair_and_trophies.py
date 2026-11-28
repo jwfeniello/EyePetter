@@ -1,5 +1,6 @@
 from pathlib import Path
 import csv
+import sys
 import struct
 import xml.etree.ElementTree as ET
 
@@ -28,7 +29,10 @@ for p in Path("raw").rglob("*.hair"):
         hdr+=struct.pack("<II4s5I",32,4,b"DXT1",0,0,0,0,0)+struct.pack("<5I",4096,0,0,0,0)
         (out/"base.dds").write_bytes(b"DDS "+hdr+pixels)
 
-p=next(Path("work/disc").rglob("*.TRP"))
+disc = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("work/disc")
+p = next((f for f in disc.rglob("*") if f.suffix.lower() == ".trp"), None)
+if p is None:
+    sys.exit(0)
 out=Path("converted/trophies")
 out.mkdir(exist_ok=True,parents=True)
 b=p.read_bytes()

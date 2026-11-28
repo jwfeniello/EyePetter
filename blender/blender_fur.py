@@ -5,7 +5,8 @@ import bpy
 import numpy as np
 from mathutils import Vector, kdtree
 
-root = Path(__file__).resolve().parents[1]
+import sys
+root = Path(sys.argv[sys.argv.index("--") + 1]).resolve() if "--" in sys.argv else Path.cwd()
 out = root / 'converted'
 pet = Path('raw/release/pets/pet1_child')
 bpy.ops.wm.read_factory_settings(use_empty=True)
