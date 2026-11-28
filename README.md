@@ -1,4 +1,4 @@
-# EyePetter
+<h1 align="center"><img src="docs/assets/eyepetter-logo.png" alt="EyePetter" width="420"></h1>
 
 Tools for unpacking and converting EyePet on PS3 (US disc, BCUS98214).
 
