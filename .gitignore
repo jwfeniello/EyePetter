@@ -3,7 +3,6 @@ raw/
 nested/
 converted/*
 !converted/EyePet-fur.blend
-!converted/EyePet-fur.png
 !converted/EyePet-walk.glb
 __pycache__/
 bin/
