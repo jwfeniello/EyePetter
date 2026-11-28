@@ -18,7 +18,7 @@ raw = (root / pet / 'models/pet1_child.model').read_bytes()
 def rel(p):
     return p + struct.unpack_from('>I', raw, p)[0]
 record = rel(32)
-_, _, _, nv, stride, _, _, _ = struct.unpack_from('>8I', raw, record)
+_, index_count, _, nv, stride, _, attributes, _ = struct.unpack_from('>8I', raw, record)
 xyz = np.ndarray((nv,3), '>f4', raw, rel(record+20), (stride,4)).astype(float)[:,[0,2,1]]
 xyz[:,1] *= -1
 hair = (out / pet / 'models/pet1_child_fur_default.hair/records.bin').read_bytes()
@@ -37,12 +37,71 @@ normals = np.array([v.normal[:] for v in body.data.vertices])
 def unit(x):
     return x / np.maximum(np.linalg.norm(x,axis=-1,keepdims=True),1e-12)
 rng = np.random.default_rng(196)
-copies, steps = 20, 5
-idx = np.repeat(inds,copies,axis=0)
-weights = np.repeat(w,copies,axis=0)
-mix = rng.uniform(.2,.95,(len(idx),1))
-mix[::copies] = 0
-weights = weights*(1-mix)+rng.dirichlet([1,1,1],len(idx))*mix
+steps = 5
+# Sample by triangle area across the coat, including triangles with no baked guide.
+surface = np.frombuffer(raw, '>u2', index_count, rel(record+8)).reshape(-1,3)
+for j in range(attributes):
+    semantic, offset, fmt, dim, _ = struct.unpack_from('>IBBBB',raw,rel(record+28)+8*j)
+    if semantic == 0xdeeff4cc and fmt == 2 and dim == 2:
+        fur_uv = np.ndarray((nv,2), '>f4', raw, rel(record+20)+offset, (stride,4))
+        break
+else:
+    raise ValueError('Missing fur texture coordinates')
+
+def mask_at(name, uv):
+    path = out / pet / 'fur/default/textures' / (name + '.dds')
+    image = bpy.data.images.load(str(path))
+    image.colorspace_settings.name = 'Non-Color'
+    width, height = image.size
+    rgba = np.empty(width*height*4, np.float32)
+    image.pixels.foreach_get(rgba)
+    x = np.clip((uv[:,0]*width).astype(int),0,width-1)
+    y = np.clip((uv[:,1]*height).astype(int),0,height-1)
+    values = rgba.reshape(height,width,4)[height-1-y,x,0]
+    bpy.data.images.remove(image)
+    return values
+
+guide_tree = kdtree.KDTree(len(w))
+for i, pt in enumerate((xyz[tri]*w[:,:,None]).sum(1)):
+    guide_tree.insert(Vector(pt),i)
+guide_tree.balance()
+# The guide triangle normals distinguish nearby surfaces such as ear and scalp.
+guide_normal = unit((normals[inds]*w[:,:,None]).sum(1))
+vertex_length = np.empty(nv)
+vertex_distance = np.empty(nv)
+for i, pt in enumerate(xyz):
+    near = guide_tree.find_n(Vector(pt),8)
+    normal_i = normals[mapping[i][1]]
+    compatible = [(j,d) for _,j,d in near if guide_normal[j]@normal_i > .25]
+    if compatible:
+        js, ds = map(np.array,zip(*compatible))
+        vertex_length[i] = np.average(f[js,8],weights=1/(.012+ds)**2)
+        vertex_distance[i] = ds.min()
+    else:
+        vertex_length[i], vertex_distance[i] = .03, 1
+
+a,b,c = xyz[surface].transpose(1,0,2)
+area = np.linalg.norm(np.cross(b-a,c-a),axis=1)
+chosen = rng.choice(len(surface),size=210000,p=area/area.sum())
+triangle = surface[chosen]
+samples = rng.dirichlet([1,1,1],len(triangle))
+uv = (fur_uv[triangle]*samples[:,:,None]).sum(1)
+shell = mask_at('shellbaldness',uv)
+ribbon = mask_at('ribbonbaldness',uv)
+distance = (vertex_distance[triangle]*samples).sum(1)
+coverage = np.clip((shell-.12)/.65,0,1)*np.clip(ribbon/.16,0,1)
+coverage *= np.clip((.145-distance)/.055,0,1)
+keep = rng.random(len(samples)) < coverage
+surface_ids = np.array([m[1] for m in mapping])[triangle[keep]]
+idx = np.concatenate([inds,surface_ids])
+weights = np.concatenate([w,samples[keep]])
+length = np.concatenate([f[:,8], (vertex_length[triangle[keep]]*samples[keep]).sum(1)])
+# Layer short, dense fibers under the longer guard hairs.
+long_hair = rng.random(len(idx)) < .29
+long_hair[:len(w)] = True
+length = np.clip(length,.014,.24)*np.where(long_hair,rng.uniform(.79,1.12,len(idx)),
+                                           rng.uniform(.36,.72,len(idx)))
+print('Groom',len(idx),'strands on',len(np.unique(chosen[keep])),'surface triangles')
 p = coords[idx]
 roots = (p*weights[:,:,None]).sum(1)
 normal = unit((normals[idx]*weights[:,:,None]).sum(1))
@@ -51,9 +110,15 @@ face = unit(np.cross(ab,ac))
 tangent = unit(ab)
 side = np.cross(face,tangent)
 sweep = np.broadcast_to([0,.65,-1.0],normal.shape).copy()
-sweep += rng.normal(0,.24,sweep.shape)
+# Comb the crown forward over the brow so its tips lie in one direction.
+crown = (np.clip((roots[:,2]-1.82)/.30,0,1) *
+         np.clip((.24-roots[:,1])/.22,0,1))[:,None]
+forward = np.cross(np.broadcast_to([1,0,0],normal.shape),normal)
+forward[:,0] += .42
+length *= 1 - .24*crown[:,0]
+sweep = (1-crown)*sweep + crown*forward
+sweep += rng.normal(0,.16,sweep.shape)
 sweep = unit(sweep-(sweep*normal).sum(1)[:,None]*normal)
-length = np.repeat(np.clip(f[:,8],.012,.24),copies)*rng.uniform(.7,1.15,len(idx))
 t = np.linspace(0,1,steps)[None,:,None]
 delta = length[:,None,None]*(normal[:,None,:]*(.93*t-.45*t*t)+sweep[:,None,:]*(.18*t+.64*t*t))
 pos = roots[:,None,:]+delta
@@ -68,7 +133,7 @@ for i in range(3):
     attr('weight'+str(i),'FLOAT','CURVE',weights[:,i])
 for name,axis in [('along',tangent),('across',side),('outward',face)]:
     attr(name,'FLOAT','POINT',(delta*axis[:,None,:]).sum(2))
-attr('radius','FLOAT','POINT',rng.uniform(.0017,.0031,(len(idx),1))*np.array([[1,.89,.68,.40,.055]]))
+attr('radius','FLOAT','POINT',rng.uniform(.0016,.0027,(len(idx),1))*np.array([[1,.89,.68,.40,.055]]))
 coat = bpy.data.objects.new('EyePet | Fur',data)
 scene.collection.objects.link(coat)
 mat = bpy.data.materials.new('EyePet | Chestnut coat')
