@@ -1,0 +1,14 @@
+name: Retire sample release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retire-walk.yml']
+permissions:
+  contents: write
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete pet-walk-v1 --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
