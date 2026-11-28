@@ -11,33 +11,6 @@ pet = Path('raw/release/pets/pet1_child')
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(out / 'EyePet-walk.glb'))
 body = bpy.data.objects['Mesh_0']
-# The eye cap UVs center the recovered iris mask at (0.5, 0.5).
-iris = bpy.data.images.load(str(out / pet / 'models/textures/eyeiris_col.dds'))
-iris.colorspace_settings.name = 'Non-Color'
-for eye in [bpy.data.objects['Mesh_1'], bpy.data.objects['Mesh_2']]:
-    material = eye.data.materials[0]
-    nt = material.node_tree
-    shader = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    uv = nt.nodes.new('ShaderNodeTexCoord')
-    scale = nt.nodes.new('ShaderNodeVectorMath')
-    scale.operation = 'MULTIPLY_ADD'
-    scale.inputs[1].default_value = (1.45,1.45,1)
-    scale.inputs[2].default_value = (-.225,-.225,0)
-    nt.links.new(uv.outputs['UV'],scale.inputs[0])
-    texture = nt.nodes.new('ShaderNodeTexImage')
-    texture.image = iris
-    texture.extension = 'EXTEND'
-    nt.links.new(scale.outputs[0],texture.inputs[0])
-    rgb = nt.nodes.new('ShaderNodeSeparateColor')
-    nt.links.new(texture.outputs[0],rgb.inputs[0])
-    palette = nt.nodes.new('ShaderNodeValToRGB')
-    palette.color_ramp.elements[0].color = (.004,.002,.001,1)
-    palette.color_ramp.elements.new(.35).color = (.09,.034,.009,1)
-    palette.color_ramp.elements.new(.86).color = (.31,.14,.04,1)
-    palette.color_ramp.elements[3].color = (.9,.85,.77,1)
-    nt.links.new(rgb.outputs['Green'],palette.inputs[0])
-    nt.links.new(palette.outputs[0],shader.inputs['Base Color'])
-    shader.inputs['Roughness'].default_value = .19
 scene = bpy.context.scene
 scene.frame_start, scene.frame_end = 0, 8
 scene.frame_set(1)

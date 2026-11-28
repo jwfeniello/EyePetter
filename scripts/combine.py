@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 from gltf_skin import chunks
+from eye_material import bake_eye
 
 
 def combine(model,animation,dest):
@@ -17,8 +18,33 @@ def combine(model,animation,dest):
     blob=bytearray(binary[28+size:])
     clip=json.loads(animation.read_bytes())
     by_name={n.get("name"):i for i,n in enumerate(doc["nodes"])}
-    for im in doc.get("images",[]):
+    eye_layers = {}
+    eye_materials = set()
+    for mat_index, material in enumerate(doc.get("materials", [])):
+        extras = material.get("extras", {})
+        if extras.get("shader", "").replace("\\", "/").split("/")[-1] != "eyepet_eyeball.xml":
+            continue
+        # The child pet has an outward-facing eye cap on each side of its head.
+        centers = {"material_1f50": .463, "material_1f88": .537}
+        if material["name"] not in centers:
+            continue
+        pbr = material["pbrMetallicRoughness"]
+        pbr["roughnessFactor"] = .18
+        source = doc["textures"][pbr["baseColorTexture"]["index"]]["source"]
+        iris = Path("converted/raw") / extras["textures"][2].replace("\\", "/").lower()
+        eye_layers[source] = (iris, centers[material["name"]])
+        eye_materials.add(mat_index)
+    # Seat the two rigid child-pet eye caps behind the lids in joint-local space.
+    for node in doc["nodes"]:
+        if "mesh" not in node or "skin" in node:
+            continue
+        primitives = doc["meshes"][node["mesh"]]["primitives"]
+        if primitives and all(p.get("material") in eye_materials for p in primitives):
+            node.setdefault("translation", [0, 0, 0])[2] -= .022
+    for index, im in enumerate(doc.get("images",[])):
         img=(model.parent/unquote(im.pop("uri"))).read_bytes()
+        if index in eye_layers:
+            img = bake_eye(img, *eye_layers[index])
         blob.extend(bytes(-len(blob)%4))
         im.update(mimeType="image/png",bufferView=len(doc["bufferViews"]))
         doc["bufferViews"].append({"buffer":0,"byteOffset":len(blob),"byteLength":len(img)})
