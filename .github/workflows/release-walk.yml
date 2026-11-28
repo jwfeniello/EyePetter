@@ -1,0 +1,15 @@
+name: Publish animated pet
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-walk.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create pet-walk-v1 converted/EyePet-walk.glb --target "$GITHUB_SHA" --title "EyePet walk" --notes "Rigged child pet with the walk animation. Open the GLB in Blender or a glTF viewer."
